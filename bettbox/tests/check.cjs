@@ -227,6 +227,48 @@ test('Taiwan and residential groups work; chain proxy remains off by default', (
   assert(cfg['proxy-groups'].some(g => g.name.includes('家宽节点')));
   assert(!cfg['proxy-groups'].some(g => g.name.includes('链式')));
 });
+test('cleaning invisible characters keeps distinct entries and their dialer targets', () => {
+  const hidden = 'H\u200bK 01';
+  for (const reverse of [false, true]) {
+    const entries = [hidden, 'HK 01', 'U\u200bS 03', 'JP 04'].map((name, i) => ({
+      name, type: 'socks5', server: '192.0.2.1', port: 1080 + i,
+    }));
+    entries[2]['dialer-proxy'] = hidden;
+    entries[3]['dialer-proxy'] = 'HK 01';
+    const cfg = run({ proxies: reverse ? entries.reverse() : entries });
+    references(cfg);
+    const byPort = port => cfg.proxies.find(p => p.port === port);
+    assert(byPort(1080) && byPort(1081));
+    assert.notEqual(byPort(1080).name, byPort(1081).name);
+    assert.equal(byPort(1081).name, '🇭🇰 HK 01');
+    assert.equal(byPort(1082).name, '🇺🇸 US 03');
+    assert.equal(byPort(1082)['dialer-proxy'], byPort(1080).name);
+    assert.equal(byPort(1083)['dialer-proxy'], byPort(1081).name);
+    const hk = cfg['proxy-groups'].find(g => g.name === '香港');
+    for (const port of [1080, 1081]) assert(hk.proxies.includes(byPort(port).name));
+  }
+});
+test('rate and home switches are independent and keep local routes and nodes', () => {
+  const input = { proxies: ['HK 0.3x', 'US 3x', 'JP 家宽'].map((name, i) => ({
+    name, type: 'socks5', server: '192.0.2.1', port: 1080 + i,
+  })) };
+  const full = run(input);
+  const keys = ['低倍率节点', '高倍率节点', '家宽节点'];
+  for (const off of keys) {
+    const cfg = run(input, { [off]: false });
+    references(cfg);
+    for (const key of keys) {
+      for (const suffix of ['', '-自动选择']) {
+        assert.equal(cfg['proxy-groups'].some(g => g.name === key + suffix), key !== off);
+      }
+    }
+    assert.deepEqual(cfg.proxies, full.proxies);
+    assert.deepEqual(cfg.rules, full.rules);
+    assert.deepEqual(cfg.dns, full.dns);
+    assert.deepEqual(cfg['proxy-groups'].find(g => g.name === '负载均衡'),
+      full['proxy-groups'].find(g => g.name === '负载均衡'));
+  }
+});
 test('domain routing precedes service IP fallbacks; Synology remains direct', () => {
   const cfg = run();
   assert(cfg.rules.includes('RULE-SET,synology,直连'));
@@ -321,7 +363,8 @@ test('native WeChat IP-only uploads bypass QUIC and overseas rules', () => {
     assert(pattern.test('/Users/test/Applications/Weixin.app/Contents/MacOS/Weixin'));
     assert(!pattern.test('/Applications/Unrelated.app/Contents/MacOS/WeChat'));
     for (const domain of ['qpic.cn', 'qlogo.cn', 'weixin.qq.com', 'wxapp.tc.qq.com']) {
-      assert(cfg.rules.indexOf(`DOMAIN-SUFFIX,${domain},DIRECT`) < quic);
+      const at = cfg.rules.indexOf(`DOMAIN-SUFFIX,${domain},DIRECT`);
+      assert(at >= 0 && at < quic && at < overseas, domain);
       assert(cfg.dns['fake-ip-filter'].includes(`+.${domain}`));
       assert.deepEqual(cfg.dns['nameserver-policy'][`+.${domain}`], cfg.dns['direct-nameserver']);
     }
