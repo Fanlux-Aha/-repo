@@ -507,5 +507,35 @@ test('mining routes precede Crypto and catch-all rules in full and minimal modes
   }
 });
 
+test('allow-lan stays off and IPv6 stays disabled for TUN in both modes', () => {
+  for (const minimal of [false, true]) {
+    const cfg = run(seed(), { 极简国内外分流模式: minimal });
+    references(cfg);
+    assert.equal(cfg['allow-lan'], false);
+    assert.equal(cfg.ipv6, false);
+    assert.equal(cfg.tun.enable, true);
+    assert.equal(cfg.tun['strict-route'], true);
+    assert.equal(cfg['find-process-mode'], 'always');
+  }
+});
+test('node names colliding with built-in targets are rejected', () => {
+  for (const name of ['DIRECT', 'REJECT']) {
+    const input = { proxies: [{ name, type: 'socks5', server: '192.0.2.1', port: 1080 }] };
+    assert.throws(() => run(input), /名称冲突/, name);
+  }
+});
+test('blank or self-referential dialer-proxy is removed after normalization', () => {
+  const input = {
+    proxies: [
+      { name: 'HK Blank', type: 'socks5', server: '192.0.2.1', port: 1080, 'dialer-proxy': '   ' },
+      { name: 'HK Self', type: 'socks5', server: '192.0.2.2', port: 1080, 'dialer-proxy': 'HK Self' },
+    ],
+  };
+  const cfg = run(input);
+  references(cfg);
+  const socks = cfg.proxies.filter(p => p.type === 'socks5');
+  assert.equal(socks.length, 2);
+  for (const p of socks) assert(!('dialer-proxy' in p), p.name);
+});
 if (process.argv[2]) fs.writeFileSync(process.argv[2], JSON.stringify(run(), null, 2));
 console.log(`${count} checks passed`);
