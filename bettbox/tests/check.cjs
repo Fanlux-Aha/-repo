@@ -431,6 +431,27 @@ test('low-rate matcher distinguishes fractional x0.x names from actual low-rate 
   for (const name of ['🇺🇸 Regular x0.7', '🇺🇸 Regular 10x0.7']) assert(!low.proxies.includes(name), name);
   references(cfg);
 });
+test('zero-rate markers require whitespace or end of name, including when filtering', () => {
+  const zero = ['🇺🇸 A x0', '🇺🇸 B ×0 test'];
+  const regular = ['🇺🇸 C x01', '🇺🇸 D x0abc', '🇺🇸 E ×0-1', '🇺🇸 F x0.7'];
+  const input = { proxies: [...zero, ...regular].map((name, index) => ({
+    name, type: 'socks5', server: '192.0.2.1', port: 1080 + index,
+  })) };
+  const full = run(input);
+  references(full);
+  const low = full['proxy-groups'].find(group => group.name === '低倍率节点-自动选择');
+  assert.deepEqual(low.proxies, zero);
+  for (const minimal of [false, true]) {
+    const filtered = run(input, { 极简国内外分流模式: minimal, 过滤低倍率节点: true });
+    references(filtered);
+    assert.deepEqual(filtered.proxies.filter(proxy => proxy.type === 'socks5').map(proxy => proxy.name), regular);
+  }
+});
+test('invalid proxies fields follow the empty subscription error path', () => {
+  for (const proxies of [null, 42, 'bad', {}, { name: 'US invalid' }, []]) {
+    assert.throws(() => run({ proxies }), /配置文件中未找到任何代理节点/);
+  }
+});
 test('local Bilibili PCDN host mappings survive upstream cleanup and override subscription values', () => {
   const input = seed();
   input.hosts['+.mcdn.bilivideo.cn'] = ['203.0.113.9'];
