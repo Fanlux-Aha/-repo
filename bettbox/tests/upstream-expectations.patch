@@ -1,28 +1,28 @@
 diff --git a/Test/suites/integration.js b/Test/suites/integration.js
-index 8e919b8..900971a 100644
+index 5d5b0ee..9c16d96 100644
 --- a/Test/suites/integration.js
 +++ b/Test/suites/integration.js
-@@ -33,4 +33,5 @@ const proxyNames = (proxies) => proxies.map((p) => p.name);
+@@ -126,4 +126,5 @@ function verifyOutputInvariants(h, api, out, label) {
  function runIntegrationTests(h, api, fx, loadScript, script) {
    const scriptFile = script.file;
 +  const localProfile = scriptFile === 'Script/mihomoScript.js';
    // ---------------- 节点过滤与标准化 ----------------
    h.section('集成测试 · 节点过滤与标准化');
-@@ -157,5 +158,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -302,5 +303,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      const policy = out.dns['proxy-server-nameserver-policy'];
      h.assertDeep(policy['.example.com'], [
 -      'https://private.example-dns.com/dns-query',
 +      ...(localProfile ? [] : ['https://private.example-dns.com/dns-query']),
        'https://private-proxy.example-dns.com/dns-query',
      ]);
-@@ -235,5 +236,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -380,5 +381,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      // hk1.example.com 被 hosts 映射为 IP（10.0.0.1）后不再匹配节点域名 → 被排除
      h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
 -      'jp1.example.com': 'https://private-ns.example-dns.com/dns-query',
 +      ...(localProfile ? {} : { 'jp1.example.com': 'https://private-ns.example-dns.com/dns-query' }),
        '+.example.com': ['https://other-dns.com/dns-query'],
      });
-@@ -288,6 +289,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -433,6 +434,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      const p = out.proxies.find((x) => x.name === '🇭🇰 香港 01 | 中转');
      h.assertEqual(p.server, '10.0.0.1', 'hosts 映射的节点 server 应被改写');
 -    h.assert(!('hk1.example.com' in out.hosts), '映射后的节点 hosts 不应复制到新配置');
@@ -36,7 +36,7 @@ index 8e919b8..900971a 100644
 +    }
    });
    h.test('fake-ip-filter 保留匹配条目并过滤无关条目', () => {
-@@ -500,5 +506,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -645,5 +651,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      };
      h.assertDeep(api.main(cfg).dns['proxy-server-nameserver-policy'], {
 -      '.example.com': ['https://ns-private.example.com/dns-query', 'https://ns-proxy-private.example.com/dns-query'],
@@ -45,7 +45,7 @@ index 8e919b8..900971a 100644
 +        : ['https://ns-private.example.com/dns-query', 'https://ns-proxy-private.example.com/dns-query'],
      });
    });
-@@ -621,9 +629,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -766,9 +774,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'real.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'real.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -68,7 +68,7 @@ index 8e919b8..900971a 100644
 +    }
    });
    h.test('dns_test 场景四：本地策略 + 远程私有策略 + hosts 映射 → 仅保留非本地私有策略', () => {
-@@ -641,9 +657,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -786,9 +802,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'real.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'real.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -91,7 +91,7 @@ index 8e919b8..900971a 100644
 +    }
    });
    h.test('dns_test 场景六：policy 部分节点指向本地回环 → 使用 nameserver 与 psn 合并后的私有 DNS', () => {
-@@ -652,9 +676,19 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -797,9 +821,19 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'fake.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'fake.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -116,7 +116,7 @@ index 8e919b8..900971a 100644
 +    }
    });
    h.test('dns_test 场景七：仅存在 hosts 映射 → 映射域名改写为域名，映射 IP 改写为 IP', () => {
-@@ -723,5 +757,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -869,5 +903,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
        h.assertDeep(
          policy[key],
 -        [`1.1.1.1#${groupName}`, `https://dns.google/dns-query#${groupName}`],
@@ -125,7 +125,7 @@ index 8e919b8..900971a 100644
 +          : [`1.1.1.1#${groupName}`, `https://dns.google/dns-query#${groupName}`],
          `${key} 应使用对应分流组代理解析`,
        );
-@@ -747,5 +783,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -893,5 +929,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
        h.assert(!('rule-set:google' in policy), '关闭 Google 分流组后不应写入对应规则集策略');
        h.assert(!('google' in out['rule-providers']), '关闭 Google 分流组后不应生成对应规则集');
 -      h.assertDeep(policy['rule-set:cn'], ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'], 'cn 策略应保持不变');
@@ -138,7 +138,7 @@ index 8e919b8..900971a 100644
 +      );
      }),
    );
-@@ -753,5 +795,13 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -899,5 +941,13 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      withOptions(api, { 极简国内外分流模式: true }, () => {
        const out = api.main(fx.typicalSubscription());
 -      h.assertDeep(Object.keys(out.dns['nameserver-policy']), ['*', 'rule-set:private', 'rule-set:cn']);
@@ -153,3 +153,33 @@ index 8e919b8..900971a 100644
 +      }
      }),
    );
+@@ -1352,16 +1402,20 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+       const keys = Object.keys(api.ruleOptionsEnable);
+       const configNames = api.functionalGroupConfigs.map((group) => group.name);
++      const expectedOrder = localProfile
++        ? ['Reddit', 'Meta', 'Line', 'Netflix', 'Emby', 'PikPak', 'Spotify', 'Crypto', 'PayPal', 'Patreon', 'EHentai', 'Cloudflare', 'AdBlock']
++        : [...disabledGroups.map(([groupName]) => groupName), 'AdBlock'];
+       for (const [groupName] of disabledGroups) {
+-        h.assertEqual(api.ruleOptionsEnable[groupName], false, `${groupName} 应默认关闭`);
+-        h.assert(keys.indexOf(groupName) > keys.indexOf('Spotify'), `${groupName} 开关应排在默认启用组之后`);
++        const enabled = localProfile && groupName !== 'Cloudflare';
++        h.assertEqual(api.ruleOptionsEnable[groupName], enabled, `${groupName} 默认值不符`);
++        h.assert(keys.indexOf(groupName) > keys.indexOf(localProfile ? 'Twitter' : 'Spotify'), `${groupName} 开关顺序不符`);
+         h.assert(keys.indexOf(groupName) < keys.indexOf('AdBlock'), `${groupName} 开关应排在 AdBlock 之前`);
+       }
+-      h.assertDeep(
+-        configNames.slice(-(disabledGroups.length + 1)),
+-        [...disabledGroups.map(([groupName]) => groupName), 'AdBlock'],
+-        '默认关闭组的配置块应连续排在默认启用组之后、AdBlock 之前',
+-      );
+-
+-      const out = api.main(fx.minimalSubscription());
++      h.assertDeep(configNames.slice(-expectedOrder.length), expectedOrder, '分流组配置顺序不符');
++      if (localProfile) {
++        h.assertDeep(keys.slice(keys.indexOf('Twitter') + 1, keys.indexOf('AdBlock') + 1), expectedOrder);
++      }
++      const out = localProfile
++        ? withOptions(api, Object.fromEntries(disabledGroups.map(([name]) => [name, false])), () => api.main(fx.minimalSubscription()))
++        : api.main(fx.minimalSubscription());
+       for (const [groupName, providerName, targetName] of disabledGroups) {
+         h.assert(!groupByName(out['proxy-groups'], groupName), `默认不应生成 ${groupName} 组`);

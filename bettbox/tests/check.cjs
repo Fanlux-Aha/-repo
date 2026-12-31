@@ -48,7 +48,7 @@ test('minimal mode: Telegram falls back to default proxy', () => {
 });
 test('Telegram group disabled: no dangling reference', () => references(run(seed(), { Telegram: false })));
 test('all service options disabled: DNS still has every provider', () => {
-  const keys = ['FCM','YouTube','Google','AI','GitHub','Microsoft','Apple','Telegram','Steam','TikTok','Twitter','Reddit','Meta','Line','Netflix','Emby','PikPak','Spotify','Crypto','PayPal','Patreon','EHentai','AdBlock'];
+  const keys = ['FCM','YouTube','Google','AI','GitHub','Microsoft','Apple','Telegram','Steam','TikTok','Twitter','Reddit','Meta','Line','Netflix','Emby','PikPak','Spotify','Crypto','PayPal','Patreon','EHentai','Cloudflare','AdBlock'];
   references(run(seed(), Object.fromEntries(keys.map(k => [k, false]))));
 });
 test('general queries stay on IP DoH via proxy, with no direct fallback', () => {
@@ -499,6 +499,58 @@ test('full mode preserves the local load-balancing group without changing defaul
   }
   assert.deepEqual(full.rules, disabled.rules);
   assert.deepEqual(full.dns, disabled.dns);
+});
+test('optional regions keep distinct labels, dialer references and original membership when disabled', () => {
+  const regions = ['英国', '法国', '加拿大', '澳大利亚', '俄罗斯', '印度', '马来西亚'];
+  const names = [...regions.map(region => region + ' 01'), '🇬🇧 英国 01', 'UK 02'];
+  const proxies = names.map((name, index) => ({ name, type: 'socks5', server: '192.0.2.1', port: 1080 + index }));
+  proxies[1]['dialer-proxy'] = names[0];
+  proxies[2]['dialer-proxy'] = names[7];
+  for (const enabled of [false, true]) {
+    const options = enabled ? Object.fromEntries(regions.map(region => [region, true])) : {};
+    const cfg = run({ proxies }, options);
+    references(cfg);
+    const nodes = cfg.proxies.filter(proxy => proxy.type === 'socks5');
+    assert.deepEqual(nodes.map(proxy => proxy.name), names);
+    assert.equal(nodes[1]['dialer-proxy'], names[0]);
+    assert.equal(nodes[2]['dialer-proxy'], names[7]);
+    const groups = new Map(cfg['proxy-groups'].map(group => [group.name, group.proxies]));
+    for (const region of regions) {
+      assert.equal(groups.has(region), enabled);
+      assert.equal(groups.has(region + '-自动选择'), enabled);
+    }
+    if (enabled) assert.deepEqual(groups.get('英国-自动选择'), [names[0], names[7], names[8]]);
+    else assert.deepEqual(groups.get('其他节点-自动选择'), names);
+  }
+});
+test('Cloudflare is opt-in and uses only the matching group for encrypted DNS', () => {
+  for (const options of [{}, { Cloudflare: true }, { Cloudflare: true, 极简国内外分流模式: true }]) {
+    const cfg = run(seed(), options);
+    references(cfg);
+    const enabled = Boolean(options.Cloudflare && !options.极简国内外分流模式);
+    assert.equal(cfg['proxy-groups'].some(group => group.name === 'Cloudflare'), enabled);
+    assert.equal(cfg.rules.includes('RULE-SET,cloudflare,Cloudflare'), enabled);
+    assert.equal('cloudflare' in cfg['rule-providers'], enabled);
+    assert.deepEqual(cfg.dns['nameserver-policy']['rule-set:cloudflare'], enabled
+      ? ['https://1.1.1.1/dns-query#Cloudflare', 'https://8.8.8.8/dns-query#Cloudflare'] : undefined);
+  }
+});
+test('Emby process rules stay behind personal and domestic rules and honor the switch', () => {
+  const processes = ['com.mountains.hills', 'com.hamhub.app', 'com.oumi.utility.media.hub',
+    'com.feifeiduck.capyplayer', 'com.attempt.afusekt', 'com.hush.yamby', 'com.railux.mobile',
+    'com.yumilo.player', 'HillsLite.exe', 'HillsPlayer.exe'];
+  const cfg = run();
+  const index = cfg.rules.indexOf('RULE-SET,emby,Emby');
+  const start = index - processes.length;
+  assert.deepEqual(cfg.rules.slice(start, index), processes.map(name => 'PROCESS-NAME,' + name + ',Emby'));
+  for (const rule of ['PROCESS-NAME,WeChat,DIRECT', 'RULE-SET,category-ads,AdBlock', 'RULE-SET,geolocation-cn,直连']) {
+    assert(cfg.rules.includes(rule) && cfg.rules.indexOf(rule) < start);
+  }
+  for (const options of [{ Emby: false }, { 极简国内外分流模式: true }]) {
+    const off = run(seed(), options);
+    references(off);
+    assert(!off.rules.some(rule => rule.endsWith(',Emby')));
+  }
 });
 test('Emby uses its provider without broadly capturing unrelated emby-labelled sites', () => {
   const cfg = run();
