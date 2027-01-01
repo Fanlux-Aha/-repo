@@ -523,6 +523,43 @@ test('optional regions keep distinct labels, dialer references and original memb
     else assert.deepEqual(groups.get('其他节点-自动选择'), names);
   }
 });
+test('German grouping preserves distinct endpoints and their dialers without adding a flag', () => {
+  const names = ['德国 01', '🇩🇪 德国 01', 'DE 02', 'DEU 03', '法兰克福 04', 'Germany 05', 'Berlin', 'DEUX'];
+  const proxies = names.map((name, index) => ({ name, type: 'socks5', server: '192.0.2.1', port: 1080 + index }));
+  proxies[2]['dialer-proxy'] = names[0];
+  proxies[3]['dialer-proxy'] = names[1];
+  for (const options of [{}, { 德国: true }]) {
+    const cfg = run({ proxies }, options);
+    references(cfg);
+    const nodes = cfg.proxies.filter(proxy => proxy.type === 'socks5');
+    assert.deepEqual(nodes.map(proxy => proxy.name), names);
+    assert.equal(nodes[2]['dialer-proxy'], names[0]);
+    assert.equal(nodes[3]['dialer-proxy'], names[1]);
+    const groups = new Map(cfg['proxy-groups'].map(group => [group.name, group.proxies]));
+    assert.equal(groups.has('德国'), Boolean(options.德国));
+    assert.deepEqual(groups.get('德国-自动选择'), options.德国 ? names.slice(0, 6) : undefined);
+    assert.deepEqual(groups.get('其他节点-自动选择'), options.德国 ? names.slice(6) : names);
+  }
+});
+test('optional codes respect switches, traffic units and city-only labels', () => {
+  const pairs = [['英国', 'GBR 01'], ['法国', 'FRA 02'], ['加拿大', 'CAN 03'], ['马来西亚', 'MY 04']];
+  const other = ['London', 'Paris', 'Toronto', 'Kuala Lumpur', 'Seoul', '100 GB', '100GB', '1.5  GB'];
+  const names = [...pairs.map(pair => pair[1]), ...other, '100 GB 流量', 'DEU 订阅'];
+  const proxies = names.map((name, index) => ({ name, type: 'socks5', server: '192.0.2.1', port: 1080 + index }));
+  for (const enabled of [false, true]) {
+    const options = Object.fromEntries(pairs.map(([region]) => [region, enabled]));
+    const cfg = run({ proxies }, { ...options, 韩国: true });
+    references(cfg);
+    const groups = new Map(cfg['proxy-groups'].map(group => [group.name, group.proxies]));
+    for (const [region, name] of pairs) {
+      assert.deepEqual(groups.get(region + '-自动选择'), enabled ? [name] : undefined);
+    }
+    assert(!groups.has('韩国'));
+    const normalized = names.slice(0, -2).map(name => name.replace(/\s+/g, ' '));
+    assert.deepEqual(groups.get('其他节点-自动选择'), enabled ? normalized.slice(pairs.length) : normalized);
+    assert.deepEqual(cfg.proxies.filter(proxy => proxy.type === 'socks5').map(proxy => proxy.name), normalized);
+  }
+});
 test('Cloudflare is opt-in and uses only the matching group for encrypted DNS', () => {
   for (const options of [{}, { Cloudflare: true }, { Cloudflare: true, 极简国内外分流模式: true }]) {
     const cfg = run(seed(), options);
