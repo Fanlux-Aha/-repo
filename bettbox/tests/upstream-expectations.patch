@@ -1,28 +1,28 @@
 diff --git a/Test/suites/integration.js b/Test/suites/integration.js
-index 5d5b0ee..9c16d96 100644
+index 209dbc1..57f1796 100644
 --- a/Test/suites/integration.js
 +++ b/Test/suites/integration.js
-@@ -126,4 +126,5 @@ function verifyOutputInvariants(h, api, out, label) {
+@@ -154,4 +154,5 @@ function verifyOutputInvariants(h, api, out, label) {
  function runIntegrationTests(h, api, fx, loadScript, script) {
    const scriptFile = script.file;
 +  const localProfile = scriptFile === 'Script/mihomoScript.js';
    // ---------------- 节点过滤与标准化 ----------------
    h.section('集成测试 · 节点过滤与标准化');
-@@ -302,5 +303,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -380,5 +381,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      const policy = out.dns['proxy-server-nameserver-policy'];
      h.assertDeep(policy['.example.com'], [
 -      'https://private.example-dns.com/dns-query',
 +      ...(localProfile ? [] : ['https://private.example-dns.com/dns-query']),
        'https://private-proxy.example-dns.com/dns-query',
      ]);
-@@ -380,5 +381,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -458,5 +459,5 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      // hk1.example.com 被 hosts 映射为 IP（10.0.0.1）后不再匹配节点域名 → 被排除
      h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
 -      'jp1.example.com': 'https://private-ns.example-dns.com/dns-query',
 +      ...(localProfile ? {} : { 'jp1.example.com': 'https://private-ns.example-dns.com/dns-query' }),
        '+.example.com': ['https://other-dns.com/dns-query'],
      });
-@@ -433,6 +434,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -511,6 +512,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      const p = out.proxies.find((x) => x.name === '🇭🇰 香港 01 | 中转');
      h.assertEqual(p.server, '10.0.0.1', 'hosts 映射的节点 server 应被改写');
 -    h.assert(!('hk1.example.com' in out.hosts), '映射后的节点 hosts 不应复制到新配置');
@@ -36,7 +36,7 @@ index 5d5b0ee..9c16d96 100644
 +    }
    });
    h.test('fake-ip-filter 保留匹配条目并过滤无关条目', () => {
-@@ -645,5 +651,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -710,5 +716,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      };
      h.assertDeep(api.main(cfg).dns['proxy-server-nameserver-policy'], {
 -      '.example.com': ['https://ns-private.example.com/dns-query', 'https://ns-proxy-private.example.com/dns-query'],
@@ -45,7 +45,7 @@ index 5d5b0ee..9c16d96 100644
 +        : ['https://ns-private.example.com/dns-query', 'https://ns-proxy-private.example.com/dns-query'],
      });
    });
-@@ -766,9 +774,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -807,9 +815,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'real.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'real.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -68,7 +68,7 @@ index 5d5b0ee..9c16d96 100644
 +    }
    });
    h.test('dns_test 场景四：本地策略 + 远程私有策略 + hosts 映射 → 仅保留非本地私有策略', () => {
-@@ -786,9 +802,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -827,9 +843,17 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'real.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'real.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -91,7 +91,7 @@ index 5d5b0ee..9c16d96 100644
 +    }
    });
    h.test('dns_test 场景六：policy 部分节点指向本地回环 → 使用 nameserver 与 psn 合并后的私有 DNS', () => {
-@@ -797,9 +821,19 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -838,9 +862,19 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      h.assertEqual(dnsTestServer(out, 'node_2'), 'fake.example_2.com');
      h.assertEqual(dnsTestServer(out, 'node_3'), 'fake.example_3.com');
 -    h.assertDeep(out.dns['proxy-server-nameserver-policy'], {
@@ -116,7 +116,7 @@ index 5d5b0ee..9c16d96 100644
 +    }
    });
    h.test('dns_test 场景七：仅存在 hosts 映射 → 映射域名改写为域名，映射 IP 改写为 IP', () => {
-@@ -869,5 +903,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -910,5 +944,7 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
        h.assertDeep(
          policy[key],
 -        [`1.1.1.1#${groupName}`, `https://dns.google/dns-query#${groupName}`],
@@ -125,7 +125,7 @@ index 5d5b0ee..9c16d96 100644
 +          : [`1.1.1.1#${groupName}`, `https://dns.google/dns-query#${groupName}`],
          `${key} 应使用对应分流组代理解析`,
        );
-@@ -893,5 +929,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -934,5 +970,11 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
        h.assert(!('rule-set:google' in policy), '关闭 Google 分流组后不应写入对应规则集策略');
        h.assert(!('google' in out['rule-providers']), '关闭 Google 分流组后不应生成对应规则集');
 -      h.assertDeep(policy['rule-set:cn'], ['223.5.5.5#DIRECT', '119.29.29.29#DIRECT'], 'cn 策略应保持不变');
@@ -138,7 +138,7 @@ index 5d5b0ee..9c16d96 100644
 +      );
      }),
    );
-@@ -899,5 +941,13 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -940,5 +982,13 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
      withOptions(api, { 极简国内外分流模式: true }, () => {
        const out = api.main(fx.typicalSubscription());
 -      h.assertDeep(Object.keys(out.dns['nameserver-policy']), ['*', 'rule-set:private', 'rule-set:cn']);
@@ -153,7 +153,46 @@ index 5d5b0ee..9c16d96 100644
 +      }
      }),
    );
-@@ -1352,16 +1402,20 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+@@ -1350,18 +1400,30 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
+     const aiOf = (out) => groupByName(out['proxy-groups'], 'AI');
+     h.assertEqual(aiOf(api.main(fx.typicalSubscription()))['default-selected'], '美国', '默认选中美国');
+-    withOptions(api, { 美国: false }, () => {
+-      const out = api.main(fx.typicalSubscription());
++    const candidateApi = localProfile ? loadScript(scriptFile) : api;
++    if (localProfile) {
++      withOptions(api, { 美国: false }, () => {
++        const localAI = aiOf(api.main(fx.typicalSubscription()));
++        h.assert(!('default-selected' in localAI), '本地美国组关闭后不指定其他地区');
++        h.assertEqual(localAI.proxies[0], '默认代理', '本地美国组关闭后保留默认代理');
++      });
++      const group = candidateApi.functionalGroupConfigs.find((item) => item.name === 'AI');
++      h.assertEqual(group.defaultSelected, '美国', '本地 AI 只指定美国');
++      group.defaultSelected = ['美国', '台湾', '新加坡', '日本'];
++      h.assertEqual(aiOf(candidateApi.main(fx.typicalSubscription()))['default-selected'], '美国', '候选首选美国');
++    }
++    withOptions(candidateApi, { 美国: false }, () => {
++      const out = candidateApi.main(fx.typicalSubscription());
+       h.assertEqual(aiOf(out)['default-selected'], '台湾', '美国关闭后应回退到台湾');
+     });
+-    withOptions(api, { 美国: false, 台湾: false }, () => {
+-      const out = api.main(fx.typicalSubscription());
++    withOptions(candidateApi, { 美国: false, 台湾: false }, () => {
++      const out = candidateApi.main(fx.typicalSubscription());
+       h.assertEqual(aiOf(out)['default-selected'], '新加坡', '美国、台湾关闭后应回退到新加坡');
+     });
+-    withOptions(api, { 美国: false, 台湾: false, 新加坡: false }, () => {
+-      const out = api.main(fx.typicalSubscription());
++    withOptions(candidateApi, { 美国: false, 台湾: false, 新加坡: false }, () => {
++      const out = candidateApi.main(fx.typicalSubscription());
+       h.assertEqual(aiOf(out)['default-selected'], '日本', '美国、台湾、新加坡关闭后应回退到日本');
+     });
+-    withOptions(api, { 美国: false, 台湾: false, 新加坡: false, 日本: false }, () => {
+-      const out = api.main(fx.typicalSubscription());
++    withOptions(candidateApi, { 美国: false, 台湾: false, 新加坡: false, 日本: false }, () => {
++      const out = candidateApi.main(fx.typicalSubscription());
+       h.assert(!('default-selected' in aiOf(out)), '候选地区全部关闭后不应再写默认选中');
+     });
+@@ -1452,16 +1514,20 @@ function runIntegrationTests(h, api, fx, loadScript, script) {
        const keys = Object.keys(api.ruleOptionsEnable);
        const configNames = api.functionalGroupConfigs.map((group) => group.name);
 +      const expectedOrder = localProfile

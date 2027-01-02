@@ -8,9 +8,9 @@ const seed = () => ({
   proxies: [{ name: 'US Test', type: 'socks5', server: 'node.airport.example.com', port: 1080 }],
   hosts: { 'airport.example.com': 'entry.example.net' },
 });
-function run(input = seed(), options = {}) {
-  const context = vm.createContext({ input, options });
-  vm.runInContext(source + '\nObject.assign(ruleOptionsEnable, options); result = main(input);', context, { timeout: 5000 });
+function run(input = seed(), options = {}, profileName, globals = {}) {
+  const context = vm.createContext({ input, options, profileName, ...globals });
+  vm.runInContext(source + '\nObject.assign(ruleOptionsEnable, options); result = main(input, profileName);', context, { timeout: 5000 });
   return JSON.parse(JSON.stringify(context.result));
 }
 let count = 0;
@@ -560,6 +560,51 @@ test('optional codes respect switches, traffic units and city-only labels', () =
     assert.deepEqual(cfg.proxies.filter(proxy => proxy.type === 'socks5').map(proxy => proxy.name), normalized);
   }
 });
+test('aggregated subscriptions suffix regional, rate and home groups without changing routes or resolvers', () => {
+  const input = seed();
+  input.proxies[0].name = 'US 家宽 0.3x';
+  const original = run(input);
+  const options = { 合并订阅时区分节点组: true };
+  const aggregation = { BettboxContext: { isAggregation: true } };
+  assert.deepEqual(run(input, {}, 'A', aggregation), original);
+  assert.deepEqual(run(input, options, 'A', { BettboxContext: { isAggregation: false } }), original);
+  for (const label of ['A', 'B']) {
+    const cfg = run(input, options, ' ' + label + ' ', aggregation);
+    references(cfg);
+    const group = name => cfg['proxy-groups'].find(item => item.name === name);
+    for (const region of ['美国', '家宽节点', '低倍率节点']) {
+      const renamed = region + '-' + label;
+      assert(!group(region));
+      assert.equal(group(renamed).proxies[0], renamed + '-自动选择');
+      assert.deepEqual(group(renamed + '-自动选择').proxies, ['🇺🇸 US 家宽 0.3x']);
+    }
+    assert.equal(group('AI')['default-selected'], '美国-' + label);
+    assert.equal(group('Steam')['default-selected'], '默认代理');
+    assert.equal(group('负载均衡').strategy, 'sticky-sessions');
+    for (const key of ['rules','rule-providers','proxies','dns','hosts','tun']) assert.deepEqual(cfg[key], original[key]);
+  }
+});
+test('AI retains default proxy when US is absent even with other regions enabled', () => {
+  const input = {proxies: ['TW 01','SG 02','JP 03'].map((name,index) =>
+    ({ name, type: 'socks5', server: '192.0.2.1', port: 1080 + index }))};
+  const cfg = run(input);
+  references(cfg);
+  const ai = cfg['proxy-groups'].find(group => group.name === 'AI');
+  assert(!('default-selected' in ai));
+  assert.equal(ai.proxies[0], '默认代理');
+});
+test('new invisible character cleanup preserves distinct targets and their dialer references', () => {
+  const names = ['H\u034fK 01','HK 01','U\u034fS 02','JP 03'];
+  const proxies = names.map((name, index) => ({name, type:'socks5', server:'192.0.2.1', port:1080+index}));
+  proxies[2]['dialer-proxy'] = names[0];
+  proxies[3]['dialer-proxy'] = names[1];
+  const cfg = run({ proxies });
+  references(cfg);
+  const nodes = cfg.proxies.filter(proxy => proxy.type === 'socks5');
+  assert.deepEqual(nodes.map(node => node.name), ['🇭🇰 H\u034fK 01','🇭🇰 HK 01','🇺🇸 US 02','🇯🇵 JP 03']);
+  assert.equal(nodes[2]['dialer-proxy'], nodes[0].name);
+  assert.equal(nodes[3]['dialer-proxy'], nodes[1].name);
+});
 test('Cloudflare is opt-in and uses only the matching group for encrypted DNS', () => {
   for (const options of [{}, { Cloudflare: true }, { Cloudflare: true, 极简国内外分流模式: true }]) {
     const cfg = run(seed(), options);
@@ -568,6 +613,17 @@ test('Cloudflare is opt-in and uses only the matching group for encrypted DNS', 
     assert.equal(cfg['proxy-groups'].some(group => group.name === 'Cloudflare'), enabled);
     assert.equal(cfg.rules.includes('RULE-SET,cloudflare,Cloudflare'), enabled);
     assert.equal('cloudflare' in cfg['rule-providers'], enabled);
+    assert.equal('cloudflare_ip' in cfg['rule-providers'], enabled);
+    const ipRule = cfg.rules.indexOf('RULE-SET,cloudflare_ip,Cloudflare');
+    assert.equal(ipRule >= 0, enabled);
+    assert(!('rule-set:cloudflare_ip' in cfg.dns['nameserver-policy']));
+    if (enabled) {
+      assert.equal(cfg['rule-providers'].cloudflare_ip.behavior, 'ipcidr');
+      assert(cfg.rules.indexOf('RULE-SET,cloudflare,Cloudflare') < ipRule);
+      assert(cfg.rules.indexOf('RULE-SET,cn_ip,直连') < ipRule);
+      assert(cfg.rules.indexOf('RULE-SET,private_ip,直连') < ipRule);
+      assert(ipRule < cfg.rules.indexOf('GEOIP,CN,直连'));
+    }
     assert.deepEqual(cfg.dns['nameserver-policy']['rule-set:cloudflare'], enabled
       ? ['https://1.1.1.1/dns-query#Cloudflare', 'https://8.8.8.8/dns-query#Cloudflare'] : undefined);
   }
